@@ -206,6 +206,25 @@ def seed_minimal_vite_workspace(workspace_dir: Path, *, user_prompt: str) -> Non
         target.write_text(content, encoding="utf-8")
 
 
+def _resolved_inside_workspace(file_path: Path, workspace_root: Path) -> bool:
+    """True only when ``file_path`` resolves inside ``workspace_root`` (symlink-aware)."""
+    try:
+        resolved = file_path.expanduser().resolve(strict=False)
+        root_resolved = workspace_root.expanduser().resolve(strict=False)
+    except (OSError, RuntimeError, ValueError, TypeError):
+        return False
+    if resolved == root_resolved:
+        return True
+    try:
+        return resolved.is_relative_to(root_resolved)
+    except (AttributeError, ValueError):
+        try:
+            resolved.relative_to(root_resolved)
+            return True
+        except ValueError:
+            return False
+
+
 def _should_skip_path(rel: str) -> bool:
     parts = rel.split("/")
     if any(part in _SKIP_DIR_NAMES for part in parts):
@@ -222,10 +241,13 @@ def collect_workspace_files(workspace_dir: Path) -> dict[str, str]:
     """Collect text files from workspace tree with size caps (no secrets in logs)."""
     if not workspace_dir.is_dir():
         return {}
+    workspace_root = workspace_dir.expanduser().resolve(strict=False)
     out: dict[str, str] = {}
     total = 0
     for file_path in sorted(workspace_dir.rglob("*")):
         if not file_path.is_file():
+            continue
+        if not _resolved_inside_workspace(file_path, workspace_root):
             continue
         rel = file_path.relative_to(workspace_dir).as_posix()
         if not rel or ".." in rel.split("/") or _should_skip_path(rel):
