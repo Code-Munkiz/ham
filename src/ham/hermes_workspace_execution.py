@@ -222,22 +222,27 @@ def collect_workspace_files(workspace_dir: Path) -> dict[str, str]:
     """Collect text files from workspace tree with size caps (no secrets in logs)."""
     if not workspace_dir.is_dir():
         return {}
+    root = workspace_dir.resolve()
     out: dict[str, str] = {}
     total = 0
     for file_path in sorted(workspace_dir.rglob("*")):
         if not file_path.is_file():
             continue
-        rel = file_path.relative_to(workspace_dir).as_posix()
-        if not rel or ".." in rel.split("/") or _should_skip_path(rel):
+        try:
+            resolved = file_path.resolve()
+            rel = resolved.relative_to(root).as_posix()
+        except (OSError, ValueError):
+            continue
+        if not resolved.is_file() or not rel or ".." in rel.split("/") or _should_skip_path(rel):
             continue
         try:
-            size = file_path.stat().st_size
+            size = resolved.stat().st_size
         except OSError:
             continue
         if size > _MAX_FILE_BYTES:
             continue
         try:
-            text = file_path.read_text(encoding="utf-8")
+            text = resolved.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             continue
         total += len(text.encode("utf-8"))
