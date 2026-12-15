@@ -49,6 +49,7 @@ Durable builder stores (already required for multi-instance staging):
 - `HAM_NATIVE_BUILD_CONTEXT_STORE_BACKEND=firestore`
 - `HAM_BUILDER_SOURCE_STORE_BACKEND=firestore`
 - `HAM_BUILDER_RUNTIME_STORE_BACKEND=firestore` (preview enqueue)
+- `HAM_BUILDER_PLAN_STORE_BACKEND=firestore` (or omit — auto-selected when any of the above use Firestore; required for Plan toggle across Cloud Run instances)
 - Native dispatch: `HAM_NATIVE_BUILD_DISPATCH=cloud_tasks`, `HAM_NATIVE_BUILD_WORKER_URL`, Cloud Tasks + OIDC vars (see `.env.example`)
 
 ## Hermes CLI auth on Cloud Run

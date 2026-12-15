@@ -115,6 +115,9 @@ class BuilderPlanStore:
 _STORE_SINGLETON: list[BuilderPlanStoreProtocol | None] = [None]
 
 _BACKEND_ENV = "HAM_BUILDER_PLAN_STORE_BACKEND"
+_SOURCE_BACKEND_ENV = "HAM_BUILDER_SOURCE_STORE_BACKEND"
+_NATIVE_CONTEXT_BACKEND_ENV = "HAM_NATIVE_BUILD_CONTEXT_STORE_BACKEND"
+_RUNTIME_BACKEND_ENV = "HAM_BUILDER_RUNTIME_STORE_BACKEND"
 
 
 def build_builder_plan_store() -> BuilderPlanStoreProtocol:
@@ -122,8 +125,21 @@ def build_builder_plan_store() -> BuilderPlanStoreProtocol:
 
     Defaults to the file-backed implementation. ``HAM_BUILDER_PLAN_STORE_BACKEND
     =firestore`` selects :class:`FirestoreBuilderPlanStore` (lazy import).
+
+    When any other hosted builder store defaults to Firestore, chat plan proposals
+    must share that backend too (otherwise plan toggle affirms on instance B miss a
+    plan written on instance A).
     """
     backend = (os.environ.get(_BACKEND_ENV) or "").strip().lower()
+    if not backend:
+        for env_name in (
+            _SOURCE_BACKEND_ENV,
+            _NATIVE_CONTEXT_BACKEND_ENV,
+            _RUNTIME_BACKEND_ENV,
+        ):
+            if (os.environ.get(env_name) or "").strip().lower() == "firestore":
+                backend = "firestore"
+                break
     if backend == "firestore":
         from src.persistence.firestore_builder_plan_store import (  # noqa: PLC0415
             FirestoreBuilderPlanStore,
