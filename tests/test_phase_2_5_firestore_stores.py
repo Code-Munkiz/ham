@@ -502,6 +502,13 @@ def test_plan_store_factory_selects_firestore(monkeypatch) -> None:
     assert isinstance(store, FirestoreBuilderPlanStore)
 
 
+def test_plan_store_factory_follows_builder_source_firestore(monkeypatch) -> None:
+    monkeypatch.delenv("HAM_BUILDER_PLAN_STORE_BACKEND", raising=False)
+    monkeypatch.setenv("HAM_BUILDER_SOURCE_STORE_BACKEND", "firestore")
+    store = build_builder_plan_store()
+    assert isinstance(store, FirestoreBuilderPlanStore)
+
+
 def test_runtime_job_store_factory_defaults_to_file_backend(monkeypatch) -> None:
     monkeypatch.delenv("HAM_BUILDER_RUNTIME_JOB_STORE_BACKEND", raising=False)
     store = build_builder_runtime_job_store()
