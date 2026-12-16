@@ -190,11 +190,21 @@ def materialize_files_to_snapshot(
         )
 
     digest = hashlib.sha256(json.dumps(candidate_files, sort_keys=True).encode("utf-8")).hexdigest()
-    artifact_uri, zip_size = _materialize_inline_files_as_zip_artifact(
-        workspace_id=workspace_id,
-        project_id=project_id,
-        files=candidate_files,
-    )
+    try:
+        artifact_uri, zip_size = _materialize_inline_files_as_zip_artifact(
+            workspace_id=workspace_id,
+            project_id=project_id,
+            files=candidate_files,
+        )
+    except ValueError:
+        return BuildMaterializationResult(
+            status="failed",
+            summary="Invalid artifact storage path.",
+            import_job_id=import_job_id,
+            failure_reason="invalid_storage_path",
+            error_code="HAM_NATIVE_BUILDER_INVALID_STORAGE_PATH",
+            scaffolded=False,
+        )
     entries_manifest: list[dict[str, Any]] = []
     total_bytes = 0
     for path, text in sorted(candidate_files.items()):
