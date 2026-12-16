@@ -89,6 +89,14 @@ def _artifact_root() -> Path:
     return (Path.home() / ".ham" / "builder-source-artifacts").resolve()
 
 
+def _confined_artifact_dir(root: Path, workspace_id: str, project_id: str) -> Path:
+    base = root.expanduser().resolve()
+    target = base.joinpath(workspace_id, project_id).resolve()
+    if not target.is_relative_to(base):
+        raise ValueError("artifact_path_outside_root")
+    return target
+
+
 def _materialize_inline_files_as_zip_artifact(
     *,
     workspace_id: str,
@@ -96,7 +104,7 @@ def _materialize_inline_files_as_zip_artifact(
     files: dict[str, str],
 ) -> tuple[str, int]:
     artifact_id = f"bzip_{uuid.uuid4().hex}"
-    target_dir = _artifact_root() / workspace_id / project_id
+    target_dir = _confined_artifact_dir(_artifact_root(), workspace_id, project_id)
     target_dir.mkdir(parents=True, exist_ok=True)
     zip_path = target_dir / f"{artifact_id}.zip"
     buf = BytesIO()

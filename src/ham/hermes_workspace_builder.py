@@ -103,10 +103,19 @@ def append_build_registry_context(user_prompt: str, *, originated_from: str) -> 
         return prompt
 
 
+def _confined_storage_path(root: Path, *segments: str) -> Path:
+    """Resolve ``root / segment / ...`` and require the result stay under ``root``."""
+    base = root.expanduser().resolve()
+    path = base.joinpath(*(str(s) for s in segments)).resolve()
+    if not path.is_relative_to(base):
+        raise ValueError("storage_path_outside_root")
+    return path
+
+
 def _isolated_workspace_dir(*, workspace_id: str, project_id: str, import_job_id: str) -> Path:
     root_raw = (os.environ.get(_WORKSPACE_ROOT_ENV) or "").strip()
     base = Path(root_raw).expanduser().resolve() if root_raw else Path.home() / ".ham" / "native-workspaces"
-    path = base / workspace_id / project_id / import_job_id
+    path = _confined_storage_path(base, workspace_id, project_id, import_job_id)
     path.mkdir(parents=True, exist_ok=True)
     return path
 
@@ -213,11 +222,21 @@ def execute_hermes_native_workspace_build(
         user_prompt, originated_from="ham_native_workspace_builder"
     )
     enriched_prompt = append_template_pack_context(enriched_prompt, pack)
-    workspace_dir = _isolated_workspace_dir(
-        workspace_id=workspace_id,
-        project_id=project_id,
-        import_job_id=import_job_id,
-    )
+    try:
+        workspace_dir = _isolated_workspace_dir(
+            workspace_id=workspace_id,
+            project_id=project_id,
+            import_job_id=import_job_id,
+        )
+    except ValueError:
+        return BuildMaterializationResult(
+            status="failed",
+            summary="Invalid workspace storage path.",
+            import_job_id=import_job_id,
+            failure_reason="invalid_storage_path",
+            user_message=_USER_MESSAGE_CLI_UNAVAILABLE,
+            error_code="HAM_NATIVE_BUILDER_INVALID_STORAGE_PATH",
+        )
     build_started = time.monotonic()
     _LOG.warning(
         "hermes_native_workspace_start import_job_id=%s project_id=%s prompt_chars=%d",
