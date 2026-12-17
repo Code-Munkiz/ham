@@ -178,6 +178,59 @@ def test_plan_mode_true_edit_intent_returns_plan_not_scaffold(
     assert pending.user_message == "change the header color to blue"
 
 
+def test_plan_mode_affirmation_passes_plan_message_to_native_build_job(
+    empty_source_store: BuilderSourceStore,
+    plan_store: BuilderPlanStore,
+) -> None:
+    """Regression: plan continuation must not wipe meta used by native build dispatch."""
+    ws, pid = "ws_native_prompt", "proj_native_prompt"
+    plan_message = "build me a calculator"
+    plan = Plan(
+        workspace_id=ws,
+        project_id=pid,
+        user_message=plan_message,
+        steps=[Step(title="Scaffold", description="Create files.")],
+        destructive=False,
+        planner_confidence="high",
+        metadata={CHAT_PLAN_MODE_META_KEY: True},
+    )
+    plan_store.upsert_plan(plan)
+    plan_store.upsert_approval_record(PlanApprovalRecord(plan_id=plan.plan_id, state="proposed"))
+    captured: dict[str, object] = {}
+
+    def _capture_native_start(**kwargs: object) -> dict[str, object]:
+        captured.update(kwargs)
+        return {
+            "builder_intent": "build_or_create",
+            "ham_native_builder": {"status": "unavailable"},
+        }
+
+    with (
+        patch("src.ham.builder_chat_hooks._selected_builder_for_workspace", return_value=None),
+        patch("src.ham.builder_chat_hooks.configured_default_builder", return_value=None),
+        patch(
+            "src.ham.builder_native_hermes.start_native_build_job",
+            side_effect=_capture_native_start,
+        ),
+        patch(
+            "src.ham.builder_chat_scaffold.maybe_chat_scaffold_for_turn",
+            side_effect=_raise_if_scaffold,
+        ),
+    ):
+        run_builder_happy_path_hook(
+            workspace_id=ws,
+            project_id=pid,
+            session_id="sess_native_prompt",
+            last_user_plain="yes build it",
+            ham_actor=_actor(),
+            plan_mode=True,
+        )
+
+    assert captured.get("user_prompt") == plan_message
+    assert captured.get("session_id") == "sess_native_prompt"
+    assert captured.get("created_by") == "user_plan"
+
+
 def test_plan_mode_true_affirmation_continues_into_selected_builder(
     empty_source_store: BuilderSourceStore,
     plan_store: BuilderPlanStore,
