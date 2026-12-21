@@ -227,7 +227,20 @@ def _execute_native_build_core(
 ) -> dict[str, Any]:
     """Drive workspace execution + materialization; never calls JSON artifact mode."""
     store = get_builder_source_store()
-    store.mark_import_job_running(import_job_id=import_job_id, phase=running_phase)
+    if not store.try_begin_import_job_execution(
+        import_job_id=import_job_id, phase=running_phase
+    ):
+        logger.info(
+            "ham_native_builder_v2_duplicate_execution_skipped import_job_id=%s",
+            import_job_id,
+        )
+        return {
+            **_native_result(
+                status="skipped",
+                import_job_id=import_job_id,
+            ),
+            "duplicate_execution_skipped": True,
+        }
     current_phase = running_phase
 
     def _advance(phase: str | None) -> None:

@@ -100,6 +100,7 @@ class BuilderSourceStoreProtocol(Protocol):
         metadata: dict[str, Any] | None = None,
     ) -> ImportJob: ...
     def mark_import_job_running(self, *, import_job_id: str, phase: str) -> ImportJob: ...
+    def try_begin_import_job_execution(self, *, import_job_id: str, phase: str) -> bool: ...
     def mark_import_job_succeeded(
         self,
         *,
@@ -244,6 +245,36 @@ class BuilderSourceStore:
         record.error_message = None
         record.updated_at = _utc_now_iso()
         return self.upsert_import_job(record)
+
+    def try_begin_import_job_execution(self, *, import_job_id: str, phase: str) -> bool:
+        """Atomically move a queued import job to running; return False if not claimable."""
+        jid = (import_job_id or "").strip()
+        if not jid:
+            return False
+        raw = self._load_raw()
+        rows = list(raw.get("import_jobs", []))
+        target_idx: int | None = None
+        for idx, item in enumerate(rows):
+            if str(item.get("id") or "") == jid:
+                target_idx = idx
+                break
+        if target_idx is None:
+            return False
+        try:
+            record = ImportJob.model_validate(rows[target_idx])
+        except ValidationError:
+            return False
+        if record.status != "queued":
+            return False
+        record.phase = phase
+        record.status = "running"
+        record.error_code = None
+        record.error_message = None
+        record.updated_at = _utc_now_iso()
+        rows[target_idx] = record.model_dump(mode="json")
+        raw["import_jobs"] = rows
+        self._save_raw(raw)
+        return True
 
     def mark_import_job_succeeded(
         self,
