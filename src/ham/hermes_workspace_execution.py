@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Protocol, runtime_checkable
 
 from src.ham.builder_preview_bootstrap import build_vite_bootstrap_files, safe_npm_package_name
+from src.ham.claude_agent_runner.paths import safe_path_in_root
 from src.ham.hermes_runtime_inventory import resolve_hermes_cli_binary
 from src.ham.template_packs.renderer import (
     seed_template_pack_workspace,
@@ -222,12 +223,15 @@ def collect_workspace_files(workspace_dir: Path) -> dict[str, str]:
     """Collect text files from workspace tree with size caps (no secrets in logs)."""
     if not workspace_dir.is_dir():
         return {}
+    root = workspace_dir.expanduser().resolve(strict=False)
     out: dict[str, str] = {}
     total = 0
-    for file_path in sorted(workspace_dir.rglob("*")):
+    for file_path in sorted(root.rglob("*")):
         if not file_path.is_file():
             continue
-        rel = file_path.relative_to(workspace_dir).as_posix()
+        if not safe_path_in_root(file_path, root):
+            continue
+        rel = file_path.relative_to(root).as_posix()
         if not rel or ".." in rel.split("/") or _should_skip_path(rel):
             continue
         try:
