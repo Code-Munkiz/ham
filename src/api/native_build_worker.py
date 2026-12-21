@@ -116,6 +116,18 @@ async def execute_native_build(
             "skipped": True,
         }
 
+    if job.status == "running":
+        _LOG.info(
+            "native-build worker: import_job_id=%s already running — idempotent skip",
+            context.import_job_id,
+        )
+        return {
+            "ok": True,
+            "import_job_id": context.import_job_id,
+            "status": "running",
+            "skipped": True,
+        }
+
     try:
         result = execute_native_build_job(
             import_job_id=context.import_job_id,
@@ -156,6 +168,18 @@ async def execute_native_build(
                 }
             },
         ) from exc
+
+    if result.get("duplicate_execution_skipped"):
+        _LOG.info(
+            "native-build worker: import_job_id=%s lost execution claim — idempotent skip",
+            context.import_job_id,
+        )
+        return {
+            "ok": True,
+            "import_job_id": context.import_job_id,
+            "status": "running",
+            "skipped": True,
+        }
 
     status = str((result.get("ham_native_builder") or {}).get("status") or "")
     return {"ok": True, "import_job_id": context.import_job_id, "status": status, "skipped": False}

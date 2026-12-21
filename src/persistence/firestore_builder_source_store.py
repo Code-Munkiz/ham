@@ -256,6 +256,54 @@ class FirestoreBuilderSourceStore:
         record.updated_at = _utc_now_iso()
         return self.upsert_import_job(record)
 
+    def try_begin_import_job_execution(self, *, import_job_id: str, phase: str) -> bool:
+        """Claim a queued import job for execution; return False when already started or terminal."""
+        jid = (import_job_id or "").strip()
+        if not jid:
+            return False
+        doc_ref = self._coll(self._import_jobs_coll).document(jid)
+        db = self._db()
+        if not callable(getattr(db, "transaction", None)):
+            record = self.get_import_job(import_job_id=jid)
+            if record is None or record.status != "queued":
+                return False
+            self.mark_import_job_running(import_job_id=jid, phase=phase)
+            return True
+
+        try:
+            from google.cloud import firestore  # noqa: PLC0415
+            from google.cloud.firestore import transactional  # noqa: PLC0415
+        except ImportError as exc:  # pragma: no cover
+            raise FirestoreBuilderSourceStoreError(
+                "google-cloud-firestore is required for Firestore builder source store."
+            ) from exc
+
+        @transactional
+        def _claim(transaction: firestore.Transaction, ref: Any) -> bool:
+            snap = ref.get(transaction=transaction)
+            if not getattr(snap, "exists", False):
+                return False
+            data = snap.to_dict() or {}
+            try:
+                record = ImportJob.model_validate(data)
+            except ValidationError:
+                return False
+            if record.status != "queued":
+                return False
+            record.phase = phase
+            record.status = "running"
+            record.error_code = None
+            record.error_message = None
+            record.updated_at = _utc_now_iso()
+            transaction.set(ref, record.model_dump(mode="json"))
+            return True
+
+        transaction = db.transaction()
+        try:
+            return bool(_claim(transaction, doc_ref))
+        except Exception as exc:  # noqa: BLE001
+            raise self._wrap("try_begin_import_job_execution", exc) from exc
+
     def mark_import_job_succeeded(
         self,
         *,
