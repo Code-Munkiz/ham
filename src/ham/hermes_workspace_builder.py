@@ -103,10 +103,26 @@ def append_build_registry_context(user_prompt: str, *, originated_from: str) -> 
         return prompt
 
 
+def _safe_workspace_path_segment(name: str, value: str) -> str:
+    """Reject segments that could escape ``native-workspaces`` via ``..`` or separators."""
+    segment = (value or "").strip()
+    if not segment:
+        raise ValueError(f"{name} must be non-empty")
+    if segment in {".", ".."} or "/" in segment or "\\" in segment or ".." in segment:
+        raise ValueError(f"{name} contains invalid path characters")
+    return segment
+
+
 def _isolated_workspace_dir(*, workspace_id: str, project_id: str, import_job_id: str) -> Path:
     root_raw = (os.environ.get(_WORKSPACE_ROOT_ENV) or "").strip()
     base = Path(root_raw).expanduser().resolve() if root_raw else Path.home() / ".ham" / "native-workspaces"
-    path = base / workspace_id / project_id / import_job_id
+    base.mkdir(parents=True, exist_ok=True)
+    ws = _safe_workspace_path_segment("workspace_id", workspace_id)
+    pid = _safe_workspace_path_segment("project_id", project_id)
+    job = _safe_workspace_path_segment("import_job_id", import_job_id)
+    path = (base / ws / pid / job).resolve()
+    if not path.is_relative_to(base):
+        raise ValueError("native workspace path must stay under HAM_HERMES_NATIVE_WORKSPACE_ROOT")
     path.mkdir(parents=True, exist_ok=True)
     return path
 
