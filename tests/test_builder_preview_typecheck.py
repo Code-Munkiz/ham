@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
 from src.ham.builder_preview_bootstrap import ensure_preview_bootstrap_files
 from src.ham.builder_preview_typecheck import (
+    _write_project_tree,
     build_default_tailwind_config_js,
     ensure_tailwind_config_for_preview,
     run_preview_typecheck,
@@ -140,3 +142,19 @@ def test_try_repair_identifier_case_mismatch_unit() -> None:
 def test_build_default_tailwind_config_has_required_content() -> None:
     body = build_default_tailwind_config_js()
     assert '["./index.html", "./src/**/*.{js,ts,jsx,tsx}"]' in body
+
+
+def test_write_project_tree_rejects_path_traversal_keys(tmp_path: Path) -> None:
+    project_dir = tmp_path / "proj"
+    project_dir.mkdir()
+    with pytest.raises(ValueError, match="preview_path_outside_project"):
+        _write_project_tree(project_dir, {"../outside.txt": "x"})
+    assert not (tmp_path / "outside.txt").is_file()
+
+
+def test_run_preview_typecheck_rejects_traversal_bundle(tmp_path: Path) -> None:
+    files = _bootstrap_files(**{"../../../../tmp/ham-evil-traversal.txt": "evil"})
+    ok, output = run_preview_typecheck(files, project_dir=tmp_path / "preview")
+    assert ok is False
+    assert "preview file path outside project root" in output.lower()
+    assert not Path("/tmp/ham-evil-traversal.txt").is_file()

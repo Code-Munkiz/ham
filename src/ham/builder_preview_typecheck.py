@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from src.ham.claude_agent_runner.paths import safe_path_in_root
+
 _DEFAULT_TSCONFIG = (
     "{\n"
     '  "compilerOptions": {\n'
@@ -219,8 +221,14 @@ def try_repair_identifier_case_mismatch(
 
 
 def _write_project_tree(project_dir: Path, files: dict[str, str]) -> None:
+    root = project_dir.expanduser().resolve(strict=False)
     for rel_path, content in files.items():
-        dest = project_dir / rel_path
+        if not rel_path or rel_path.startswith(("/", "\\")):
+            raise ValueError("preview_path_outside_project")
+        dest = (project_dir / rel_path).expanduser()
+        if not safe_path_in_root(dest, root):
+            raise ValueError("preview_path_outside_project")
+        dest = dest.resolve(strict=False)
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(content, encoding="utf-8")
 
@@ -264,7 +272,10 @@ def run_preview_typecheck(
         project_dir = Path(tmp_ctx.name)
     assert project_dir is not None
     try:
-        _write_project_tree(project_dir, prepared)
+        try:
+            _write_project_tree(project_dir, prepared)
+        except ValueError:
+            return False, "error TS5099: preview file path outside project root"
         tsconfig = project_dir / "tsconfig.json"
         if not tsconfig.is_file():
             return False, "error TS5023: missing tsconfig.json"
