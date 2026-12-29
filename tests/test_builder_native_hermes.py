@@ -5,12 +5,14 @@ from __future__ import annotations
 import pytest
 
 import src.ham.builder_native_hermes as native_hermes
+from src.ham.builder_error_codes import GATE_ENQUEUE_FAILED
 from src.ham.builder_native_hermes import (
     ham_native_builder_user_message,
     hermes_native_builder_ready,
     run_hermes_native_build,
     start_native_build_job,
 )
+from src.ham.native_build_worker_enqueue import set_native_build_enqueue_for_tests
 from src.integrations import nous_gateway_client
 from src.persistence.builder_source_store import (
     BuilderSourceStore,
@@ -107,6 +109,37 @@ def test_workspace_not_configured_fails_without_job(tmp_path, monkeypatch) -> No
     msg = ham_native_builder_user_message(result["ham_native_builder"])
     assert msg.startswith("Native Hermes workspace execution is not configured yet.")
     assert store.list_import_jobs(workspace_id="ws_native", project_id="proj_native") == []
+
+
+def test_start_native_build_job_fails_when_durable_enqueue_raises(tmp_path, monkeypatch) -> None:
+    _workspace_env(tmp_path, monkeypatch)
+    store = BuilderSourceStore(store_path=tmp_path / "sources.json")
+    set_builder_source_store_for_tests(store)
+
+    class _FailingEnqueue:
+        def enqueue(self, envelope: object) -> None:
+            del envelope
+            raise RuntimeError("cloud tasks unavailable")
+
+    set_native_build_enqueue_for_tests(_FailingEnqueue())
+    try:
+        result = start_native_build_job(
+            workspace_id="ws_native",
+            project_id="proj_native",
+            session_id="sess_native",
+            user_prompt="build app",
+            created_by="user_native",
+        )
+    finally:
+        set_builder_source_store_for_tests(None)
+        set_native_build_enqueue_for_tests(None)
+
+    assert result["ham_native_builder"]["status"] == "failed"
+    assert result["ham_native_builder"]["failure_reason"] == "enqueue_failed"
+    jobs = store.list_import_jobs(workspace_id="ws_native", project_id="proj_native")
+    assert len(jobs) == 1
+    assert jobs[0].status == "failed"
+    assert jobs[0].error_code == GATE_ENQUEUE_FAILED
 
 
 def test_start_native_build_job_unconfigured_returns_safe_copy(tmp_path, monkeypatch) -> None:
