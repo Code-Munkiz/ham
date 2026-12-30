@@ -140,3 +140,18 @@ def test_try_repair_identifier_case_mismatch_unit() -> None:
 def test_build_default_tailwind_config_has_required_content() -> None:
     body = build_default_tailwind_config_js()
     assert '["./index.html", "./src/**/*.{js,ts,jsx,tsx}"]' in body
+
+
+def test_write_project_tree_rejects_path_traversal(tmp_path) -> None:
+    from src.ham.builder_preview_typecheck import _write_project_tree
+
+    evil = tmp_path / "outside.txt"
+    _write_project_tree(
+        tmp_path,
+        {
+            "../outside.txt": "pwned",
+            "src/App.tsx": "ok",
+        },
+    )
+    assert not evil.is_file()
+    assert (tmp_path / "src" / "App.tsx").read_text() == "ok"

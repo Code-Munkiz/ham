@@ -102,7 +102,10 @@ def _materialize_inline_files_as_zip_artifact(
     buf = BytesIO()
     with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
         for rel, text in sorted(files.items()):
-            zf.writestr(rel, text.encode("utf-8"))
+            norm = rel.replace("\\", "/").lstrip("/")
+            if not norm or ".." in norm.split("/"):
+                continue
+            zf.writestr(norm, text.encode("utf-8"))
     payload = buf.getvalue()
     if len(payload) > 50 * 1024 * 1024:
         raise ValueError("artifact_zip_too_large")

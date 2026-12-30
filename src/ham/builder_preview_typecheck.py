@@ -219,8 +219,14 @@ def try_repair_identifier_case_mismatch(
 
 
 def _write_project_tree(project_dir: Path, files: dict[str, str]) -> None:
+    root = project_dir.resolve()
     for rel_path, content in files.items():
-        dest = project_dir / rel_path
+        norm = rel_path.replace("\\", "/").lstrip("/")
+        if not norm or ".." in norm.split("/"):
+            continue
+        dest = (root / norm).resolve()
+        if not dest.is_relative_to(root):
+            continue
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(content, encoding="utf-8")
 
