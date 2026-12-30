@@ -9,6 +9,7 @@ import pytest
 
 from src.ham.builder_preview_bootstrap import ensure_preview_bootstrap_files
 from src.ham.builder_preview_typecheck import (
+    _write_project_tree,
     build_default_tailwind_config_js,
     ensure_tailwind_config_for_preview,
     run_preview_typecheck,
@@ -140,3 +141,20 @@ def test_try_repair_identifier_case_mismatch_unit() -> None:
 def test_build_default_tailwind_config_has_required_content() -> None:
     body = build_default_tailwind_config_js()
     assert '["./index.html", "./src/**/*.{js,ts,jsx,tsx}"]' in body
+
+
+def test_write_project_tree_rejects_path_escape(tmp_path) -> None:
+    project_dir = tmp_path / "proj"
+    project_dir.mkdir()
+    outside = tmp_path / "escape_target.txt"
+    with pytest.raises(ValueError, match="escapes"):
+        _write_project_tree(project_dir, {"../../../escape_target.txt": "pwned"})
+    assert not outside.exists()
+
+
+def test_run_preview_typecheck_rejects_path_escape(tmp_path) -> None:
+    files = _bootstrap_files()
+    files["../../../escape_target.txt"] = "pwned"
+    ok, output = run_preview_typecheck(files, project_dir=tmp_path / "proj")
+    assert ok is False
+    assert "invalid file path" in output.lower()

@@ -219,8 +219,16 @@ def try_repair_identifier_case_mismatch(
 
 
 def _write_project_tree(project_dir: Path, files: dict[str, str]) -> None:
+    from src.ham.claude_agent_runner.paths import safe_path_in_root  # noqa: PLC0415
+
+    root = project_dir.resolve()
     for rel_path, content in files.items():
-        dest = project_dir / rel_path
+        rel = Path(rel_path)
+        if rel.is_absolute():
+            raise ValueError(f"absolute path not allowed: {rel_path}")
+        dest = (root / rel).resolve()
+        if not safe_path_in_root(dest, root):
+            raise ValueError(f"path escapes preview project dir: {rel_path}")
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(content, encoding="utf-8")
 
@@ -264,7 +272,10 @@ def run_preview_typecheck(
         project_dir = Path(tmp_ctx.name)
     assert project_dir is not None
     try:
-        _write_project_tree(project_dir, prepared)
+        try:
+            _write_project_tree(project_dir, prepared)
+        except ValueError:
+            return False, "error TS5023: invalid file path in preview bundle"
         tsconfig = project_dir / "tsconfig.json"
         if not tsconfig.is_file():
             return False, "error TS5023: missing tsconfig.json"
