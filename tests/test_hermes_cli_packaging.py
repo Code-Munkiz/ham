@@ -110,3 +110,19 @@ def test_cli_nonzero_exit_empty_workspace_fails_safely(
     )
     assert outcome.ok is False
     assert outcome.error_code == "HERMES_CLI_EMPTY_WORKSPACE"
+
+
+def test_collect_workspace_files_skips_symlinks_outside_root(
+    tmp_path: Path,
+) -> None:
+    from src.ham.hermes_workspace_execution import collect_workspace_files
+
+    secret = tmp_path.parent / "outside-secret.txt"
+    secret.write_text("host-only", encoding="utf-8")
+    ws = tmp_path / "workspace"
+    ws.mkdir()
+    (ws / "ok.txt").write_text("inside", encoding="utf-8")
+    (ws / "leak.txt").symlink_to(secret)
+
+    files = collect_workspace_files(ws)
+    assert files == {"ok.txt": "inside"}
