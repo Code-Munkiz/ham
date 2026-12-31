@@ -222,10 +222,18 @@ def collect_workspace_files(workspace_dir: Path) -> dict[str, str]:
     """Collect text files from workspace tree with size caps (no secrets in logs)."""
     if not workspace_dir.is_dir():
         return {}
+    root_resolved = workspace_dir.resolve()
     out: dict[str, str] = {}
     total = 0
     for file_path in sorted(workspace_dir.rglob("*")):
         if not file_path.is_file():
+            continue
+        # Hermes may create symlinks via shell tools; never read file contents outside root.
+        if file_path.is_symlink():
+            continue
+        try:
+            file_path.resolve().relative_to(root_resolved)
+        except ValueError:
             continue
         rel = file_path.relative_to(workspace_dir).as_posix()
         if not rel or ".." in rel.split("/") or _should_skip_path(rel):
