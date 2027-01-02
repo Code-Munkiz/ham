@@ -16,6 +16,7 @@ from typing import Any, Callable
 from src.ham.build_materialization import BuildMaterializationResult
 from src.ham.builder_artifact_verifier import verify_builder_scaffold_artifact
 from src.ham.builder_chat_cloud_runtime import maybe_enqueue_chat_scaffold_cloud_runtime_job
+from src.ham.builder_error_codes import GATE_ENQUEUE_FAILED
 from src.ham.builder_preview_typecheck import validate_preview_app_files
 from src.ham.hermes_workspace_builder import (
     execute_hermes_native_workspace_build,
@@ -363,15 +364,30 @@ def start_native_build_job(
         _native_build_dispatch_mode(),
         str(hermes_native_workspace_configured()).lower(),
     )
-    _dispatch_native_build_job(
-        import_job_id=job.id,
-        workspace_id=workspace_id,
-        project_id=project_id,
-        session_id=session_id,
-        user_prompt=user_prompt,
-        created_by=created_by,
-        workspace_files_provider=workspace_files_provider,
-    )
+    try:
+        _dispatch_native_build_job(
+            import_job_id=job.id,
+            workspace_id=workspace_id,
+            project_id=project_id,
+            session_id=session_id,
+            user_prompt=user_prompt,
+            created_by=created_by,
+            workspace_files_provider=workspace_files_provider,
+        )
+    except Exception as exc:  # noqa: BLE001 — durable enqueue must not leave a phantom "started" job
+        logger.exception(
+            "ham_native_builder_v2_dispatch_failed import_job_id=%s error=%s",
+            job.id,
+            exc,
+        )
+        return _fail_native_build(
+            store,
+            import_job_id=job.id,
+            phase=NATIVE_BUILD_PHASE_FAILED,
+            error_code=GATE_ENQUEUE_FAILED,
+            error_message="HAM Native Builder could not queue the build worker.",
+            failure_reason="enqueue_failed",
+        )
     return _native_result(
         status="started",
         scaffolded=False,
@@ -408,18 +424,13 @@ def _enqueue_native_build_job_guarded(
         get_native_build_enqueue,
     )
 
-    try:
-        get_native_build_enqueue().enqueue(
-            NativeBuildExecuteEnvelope(
-                import_job_id=import_job_id,
-                workspace_id=workspace_id,
-                project_id=project_id,
-            )
+    get_native_build_enqueue().enqueue(
+        NativeBuildExecuteEnvelope(
+            import_job_id=import_job_id,
+            workspace_id=workspace_id,
+            project_id=project_id,
         )
-    except Exception:  # noqa: BLE001
-        logger.exception(
-            "ham_native_builder_v2_enqueue_failed import_job_id=%s", import_job_id
-        )
+    )
 
 
 def _run_native_build_executor_guarded(**kwargs: Any) -> None:
